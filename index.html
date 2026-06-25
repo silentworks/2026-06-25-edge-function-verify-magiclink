@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Edge Function & Magic Link Verifier</title>
+  <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 0 auto; padding: 2rem; }
+    .container { display: flex; flex-direction: column; gap: 2rem; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 1.5rem; }
+    .form-group { margin-bottom: 1rem; }
+    label { display: block; margin-bottom: 0.25rem; font-weight: 600; }
+    input { width: 100%; padding: 0.5rem; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+    .btn { padding: 0.5rem 1rem; border: none; border-radius: 4px; cursor: pointer; font-size: 1rem; }
+    .btn-primary { background: #3b82f6; color: white; }
+    .btn-danger { background: #ef4444; color: white; }
+    .success { color: #16a34a; }
+    .error { color: #dc2626; }
+    pre { background: #f4f4f5; padding: 1rem; border-radius: 4px; overflow-x: auto; }
+    .mt-2 { margin-top: 0.5rem; }
+    h2 { margin-top: 0; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body hx-headers='{"apikey": "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"}'>
+  <h1>Edge Function & Token Hash Verifier</h1>
+
+  <div class="container">
+    <div class="card">
+      <h2>Call Edge Function</h2>
+      <p>Enter a user ID and click to invoke the edge function.</p>
+      <form hx-get="http://127.0.0.1:56321/functions/v1/get-token-hash"
+            hx-target="#edge-result pre"
+            hx-swap="innerHTML"
+            hx-include="this">
+        <div class="form-group">
+          <label for="user_id">User ID</label>
+          <input type="text" id="user_id" name="user_id" placeholder="Enter a user ID" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Call Edge Function</button>
+      </form>
+      <div id="edge-result" class="mt-2">
+        <pre>Submit the form to invoke the edge function...</pre>
+      </div>
+    </div>
+
+    <div class="card" id="verify-section">
+      <h2>Verify Magic Link</h2>
+      <p>Enter the token hash from your magic link to verify.</p>
+      <form id="verify-form">
+        <div class="form-group">
+          <label for="token_hash">Token Hash</label>
+          <input type="text" id="token_hash" name="token_hash" placeholder="Enter the token hash from the magic link URL" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Verify</button>
+      </form>
+      <div id="verify-status" class="mt-2"></div>
+    </div>
+
+    <div class="card hidden" id="session-section">
+      <h2>Session Status</h2>
+      <div id="session-info"></div>
+      <button class="btn btn-danger mt-2" id="signout-btn">Sign Out</button>
+    </div>
+  </div>
+
+  <script>
+    const sbClient = supabase.createClient(
+      'http://127.0.0.1:56321',
+      'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH'
+    )
+
+    async function showSession(user, session) {
+      const signedIn = !!session
+      document.getElementById('verify-section').classList.add('hidden')
+      document.getElementById('session-section').classList.remove('hidden')
+      document.getElementById('session-info').innerHTML = `
+        <div class="success">
+          <p><strong>Signed in</strong></p>
+          <p>User ID: ${user?.id || 'N/A'}</p>
+          <p>Email: ${user?.email || 'N/A'}</p>
+          <p>Session: ${signedIn ? 'Active &#10003;' : 'None'}</p>
+          <p>Signed in: ${signedIn ? 'Yes &#10003;' : 'No'}</p>
+        </div>
+      `
+    }
+
+    ;(async () => {
+      const { data } = await sbClient.auth.getSession()
+      if (data.session) {
+        showSession(data.session.user, data.session)
+      }
+    })()
+
+    document.getElementById('verify-form').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const tokenHash = document.getElementById('token_hash').value
+      const statusEl = document.getElementById('verify-status')
+
+      statusEl.innerHTML = '<em>Verifying...</em>'
+
+      const { data, error } = await sbClient.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: 'email',
+      })
+
+      if (error) {
+        statusEl.innerHTML = `<span class="error"><strong>Verification failed:</strong> ${error.message}</span>`
+        return
+      }
+
+      showSession(data?.user, data?.session)
+    })
+
+    document.getElementById('signout-btn').addEventListener('click', async () => {
+      const { error } = await sbClient.auth.signOut()
+      if (error) {
+        alert('Sign out error: ' + error.message)
+      } else {
+        window.location.reload()
+      }
+    })
+  </script>
+</body>
+</html>
